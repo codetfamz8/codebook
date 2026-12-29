@@ -1,37 +1,25 @@
-name: Build CodeBook APK
+name: Build APK
 
 on:
   push:
-    branches: [ main, master ]
-  workflow_dispatch:
+    branches: [ main ]
+  workflow_dispatch:   # biar bisa di-trigger manual juga
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      •  name: Checkout code
-        uses: actions/checkout@v4
+      •  uses: actions/checkout@v4
 
-      •  name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '17'
-
-      •  name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      •  uses: subosito/flutter-action@v2   # action standar buat setup Flutter di runner [[16]]
         with:
           channel: 'stable'
-          flutter-version: '3.27.1'
 
-      •  name: Install dependencies
-        run: flutter pub get
+      •  run: flutter pub get
 
-      •  name: Build APK
-        run: flutter build apk --split-per-abi --release
+      •  run: flutter build apk --debug
 
-      •  name: Upload APK
-        uses: actions/upload-artifact@v4
+      •  uses: actions/upload-artifact@v4
         with:
-          name: CodeBook-APK
-          path: build/app/outputs/flutter-apk/*.apk
+          name: codebook-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
