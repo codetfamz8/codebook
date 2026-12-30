@@ -3,7 +3,7 @@
     <application
         android:label="codebook"
         android:name="${applicationName}"
-        android:userCleartextTraffic="@{applocationName}"
+        android:userCleartextTraffic="@{true}"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
