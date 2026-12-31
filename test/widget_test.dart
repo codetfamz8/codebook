@@ -67,7 +67,7 @@ void main() {
       isTrue,
     );
     expect(
-      Theme.of(tester.element(find.byType(Scaffold).first)).brightness,
+      Theme.of(tester.element(find.byType(SwitchListTile))).brightness,
       Brightness.dark,
     );
   });
