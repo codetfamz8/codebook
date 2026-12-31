@@ -7,8 +7,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 void main() => runApp(const CodeBookApp());
 
-class CodeBookApp extends StatelessWidget {
+class CodeBookApp extends StatefulWidget {
   const CodeBookApp({super.key});
+
+  @override
+  State<CodeBookApp> createState() => _CodeBookAppState();
+}
+
+class _CodeBookAppState extends State<CodeBookApp> {
+  ThemeMode _themeMode = ThemeMode.system;
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -18,7 +26,16 @@ class CodeBookApp extends StatelessWidget {
         colorSchemeSeed: const Color(0xFF5C6BC0),
         useMaterial3: true,
       ),
-      home: const HomePage(),
+      darkTheme: ThemeData(
+        colorSchemeSeed: const Color(0xFF5C6BC0),
+        brightness: Brightness.dark,
+        useMaterial3: true,
+      ),
+      themeMode: _themeMode,
+      home: HomePage(
+        themeMode: _themeMode,
+        onThemeModeChanged: (mode) => setState(() => _themeMode = mode),
+      ),
     );
   }
 }
@@ -96,6 +113,7 @@ const List<NavItem> _navItems = [
   NavItem(Icons.home_rounded, 'Beranda'),
   NavItem(Icons.explore_rounded, 'Jelajah'),
   NavItem(Icons.bookmark_rounded, 'Bookmark'),
+  NavItem(Icons.history_rounded, 'Riwayat'),
   NavItem(Icons.person_rounded, 'Profil'),
 ];
 
@@ -116,7 +134,15 @@ class Paper {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({
+    required this.themeMode,
+    required this.onThemeModeChanged,
+    super.key,
+  });
+
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeModeChanged;
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -133,6 +159,7 @@ class _HomePageState extends State<HomePage> {
   final Map<String, List<Paper>> _resultCache = {};
   final Set<String> _inFlightSearches = {};
   final Set<Paper> _bookmarks = {};
+  final List<Paper> _history = [];
   Timer? _searchDebounce;
   String? _activeSearchKey;
 
@@ -207,41 +234,48 @@ class _HomePageState extends State<HomePage> {
     });
     try {
       final uri = Uri.https(
-        'api.semanticscholar.org',
-        '/graph/v1/paper/search',
+        'api.openalex.org',
+        '/works',
         {
-          'query': query,
-          'fields': 'paperId,title,abstract,year,authors,venue,externalIds,openAccessPdf',
-          'limit': '20',
+          'search': query,
+          'select':
+              'id,doi,title,authorships,publication_year,primary_location,abstract_inverted_index,best_oa_location',
+          'per-page': '20',
         },
       );
       final res = await http.get(uri).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final response = jsonDecode(res.body) as Map<String, dynamic>;
-        final data = response['data'] as List? ?? const [];
+        final data = response['results'] as List? ?? const [];
         final papers = data.map((value) {
           final paper = value as Map<String, dynamic>;
-          final authors = (paper['authors'] as List? ?? const [])
-              .map((author) => (author as Map)['name']?.toString() ?? '')
+          final authors = (paper['authorships'] as List? ?? const [])
+              .map((authorship) {
+                final author = (authorship as Map)['author'] as Map?;
+                return author?['display_name']?.toString() ?? '';
+              })
               .where((name) => name.isNotEmpty)
               .take(3)
               .join(', ');
-          final externalIds = paper['externalIds'] as Map?;
-          final doi = externalIds?['DOI']?.toString();
-          final openAccessPdf = paper['openAccessPdf'] as Map?;
-          final paperId = paper['paperId']?.toString();
+          final doiUrl = paper['doi']?.toString();
+          final doi = doiUrl?.replaceFirst(
+            RegExp(r'^https?://doi\.org/'),
+            '',
+          );
+          final bestOaLocation = paper['best_oa_location'] as Map?;
+          final primarySource =
+              (paper['primary_location'] as Map?)?['source'] as Map?;
           return Paper(
             title: paper['title']?.toString() ?? 'Tanpa Judul',
             authors: authors.isEmpty ? 'Penulis tidak diketahui' : authors,
-            year: (paper['year'] ?? '').toString(),
-            venue: paper['venue']?.toString() ?? '—',
-            abstract:
-                paper['abstract']?.toString() ?? 'Abstrak tidak tersedia.',
-            pdfUrl: openAccessPdf?['url']?.toString(),
+            year: (paper['publication_year'] ?? '').toString(),
+            venue: primarySource?['display_name']?.toString() ?? '—',
+            abstract: _abstractFromInvertedIndex(
+              paper['abstract_inverted_index'],
+            ),
+            pdfUrl: bestOaLocation?['pdf_url']?.toString(),
             doi: doi,
-            articleUrl: paperId == null
-                ? null
-                : 'https://www.semanticscholar.org/paper/$paperId',
+            articleUrl: paper['id']?.toString(),
           );
         }).toList();
         _resultCache[key] = papers;
@@ -282,18 +316,39 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _refresh() => _search();
 
+  String _abstractFromInvertedIndex(dynamic invertedIndex) {
+    if (invertedIndex is! Map) return 'Abstrak tidak tersedia.';
+    final words = <int, String>{};
+    for (final entry in invertedIndex.entries) {
+      final positions = entry.value;
+      if (positions is List) {
+        for (final position in positions.whereType<int>()) {
+          words[position] = entry.key.toString();
+        }
+      }
+    }
+    if (words.isEmpty) return 'Abstrak tidak tersedia.';
+    final positions = words.keys.toList()..sort();
+    return positions.map((position) => words[position]!).join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isWide = MediaQuery.sizeOf(context).width > 800;
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F7FB),
-      body: IndexedStack(
-        index: _currentTab,
+      backgroundColor: scheme.surface,
+      body: Row(
         children: [
-          _homePage(),
-          SafeArea(
-            child: Column(
+          if (isWide) _navigationRail(scheme),
+          Expanded(
+            child: IndexedStack(
+              index: _currentTab,
               children: [
+                _homePage(),
+                SafeArea(
+                  child: Column(
+                    children: [
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
@@ -412,7 +467,7 @@ class _HomePageState extends State<HomePage> {
                                       end: Alignment.bottomRight,
                                     )
                                   : null,
-                              color: sel ? null : Colors.white,
+                              color: sel ? null : scheme.surfaceContainerLow,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                 color: sel
@@ -482,57 +537,96 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                 ),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _refresh,
-                    color: scheme.primary,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      children: [
-                        if (_loading) const LinearProgressIndicator(),
-                        if (_error != null)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Column(
-                              children: [
-                                Text(
-                                  _error!,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Colors.grey.shade600),
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: _refresh,
+                          color: scheme.primary,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final children = <Widget>[
+                                if (_loading)
+                                  const LinearProgressIndicator(),
+                                if (_error != null)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          _error!,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: _refresh,
+                                          child: const Text('Coba lagi'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (_results.isEmpty &&
+                                    !_loading &&
+                                    _error == null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 60),
+                                    child: Center(
+                                      child: Text(
+                                        'Belum ada hasil.',
+                                        style: TextStyle(
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ..._results.asMap().entries.map(
+                                  (entry) =>
+                                      _paperCard(entry.value, entry.key),
                                 ),
-                                TextButton(
-                                  onPressed: _refresh,
-                                  child: const Text('Coba lagi'),
-                                ),
-                              ],
-                            ),
+                              ];
+                              final padding = const EdgeInsets.fromLTRB(
+                                16,
+                                0,
+                                16,
+                                16,
+                              );
+                              if (isWide) {
+                                return GridView.count(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  padding: padding,
+                                  crossAxisCount:
+                                      MediaQuery.sizeOf(context).width >= 1200
+                                      ? 3
+                                      : 2,
+                                  childAspectRatio: 1.25,
+                                  children: children,
+                                );
+                              }
+                              return ListView(
+                                physics:
+                                    const AlwaysScrollableScrollPhysics(),
+                                padding: padding,
+                                children: children,
+                              );
+                            },
                           ),
-                        if (_results.isEmpty && !_loading && _error == null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 60),
-                            child: Center(
-                              child: Text(
-                                'Belum ada hasil.',
-                                style: TextStyle(color: Colors.grey.shade600),
-                              ),
-                            ),
-                          ),
-                        ..._results.asMap().entries.map(
-                          (entry) => _paperCard(entry.value, entry.key),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+                _bookmarkPage(),
+                _historyPage(),
+                _profilePage(),
               ],
             ),
           ),
-          _bookmarkPage(),
-          _profilePage(),
         ],
       ),
-      bottomNavigationBar: _bottomNav(scheme),
+      bottomNavigationBar: isWide ? null : _bottomNav(scheme),
     );
   }
 
@@ -632,9 +726,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _showDetail(Paper p) {
+    setState(() {
+      _history.remove(p);
+      _history.insert(0, p);
+    });
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 800),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -805,7 +904,43 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _historyPage() {
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 12),
+            child: Text(
+              'Riwayat',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+          ),
+          Expanded(
+            child: _history.isEmpty
+                ? Center(
+                    child: Text(
+                      'Artikel yang dibuka akan muncul di sini.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey.shade600),
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    children: _history
+                        .asMap()
+                        .entries
+                        .map((entry) => _paperCard(entry.value, entry.key))
+                        .toList(),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _profilePage() {
+    final darkMode = widget.themeMode == ThemeMode.dark;
     return SafeArea(
       child: Center(
         child: Padding(
@@ -833,8 +968,42 @@ class _HomePageState extends State<HomePage> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey.shade600),
               ),
+              const SizedBox(height: 20),
+              OutlinedButton.icon(
+                onPressed: () => widget.onThemeModeChanged(
+                  darkMode ? ThemeMode.light : ThemeMode.dark,
+                ),
+                icon: Icon(darkMode ? Icons.light_mode : Icons.dark_mode),
+                label: Text(darkMode ? 'Mode terang' : 'Mode gelap'),
+              ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _navigationRail(ColorScheme scheme) {
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(right: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        child: NavigationRail(
+          backgroundColor: scheme.surface,
+          selectedIndex: _currentTab,
+          labelType: NavigationRailLabelType.all,
+          onDestinationSelected: (index) =>
+              setState(() => _currentTab = index),
+          destinations: _navItems
+              .map(
+                (item) => NavigationRailDestination(
+                  icon: Icon(item.icon),
+                  label: Text(item.label),
+                ),
+              )
+              .toList(),
         ),
       ),
     );
@@ -843,7 +1012,7 @@ class _HomePageState extends State<HomePage> {
   Widget _bottomNav(ColorScheme scheme) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.06),
