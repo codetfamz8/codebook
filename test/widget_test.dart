@@ -54,9 +54,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Mode terang'), findsOneWidget);
-    expect(
-      Theme.of(tester.element(find.text('Profil CodeBook'))).brightness,
-      Brightness.dark,
-    );
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.dark);
+    expect(app.darkTheme?.brightness, Brightness.dark);
   });
 }
