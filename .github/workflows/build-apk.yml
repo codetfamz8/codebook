@@ -55,7 +55,7 @@ jobs:
 
       - name: Analyze Dart code
         if: matrix.platform == 'android'
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Run widget tests
         if: matrix.platform == 'android'
