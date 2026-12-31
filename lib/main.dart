@@ -52,7 +52,10 @@ class _CodeBookAppState extends State<CodeBookApp> {
         useMaterial3: true,
       ),
       themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
-      home: HomePage(onDarkModeChanged: _setDarkMode),
+      home: HomePage(
+        darkMode: _darkMode,
+        onDarkModeChanged: _setDarkMode,
+      ),
     );
   }
 }
@@ -172,9 +175,14 @@ class Paper {
 }
 
 class HomePage extends StatefulWidget {
+  final bool darkMode;
   final ValueChanged<bool> onDarkModeChanged;
 
-  const HomePage({super.key, required this.onDarkModeChanged});
+  const HomePage({
+    super.key,
+    required this.darkMode,
+    required this.onDarkModeChanged,
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -195,7 +203,6 @@ class _HomePageState extends State<HomePage> {
   final Map<String, Paper> _history = {};
   String _profileName = 'Rizky Maulana';
   int _downloadCount = 0;
-  bool _darkMode = false;
   Timer? _searchDebounce;
   String? _activeSearchKey;
 
@@ -221,7 +228,6 @@ class _HomePageState extends State<HomePage> {
         ..clear()
         ..addEntries(history.map((paper) => MapEntry(paper.id, paper)));
       _downloadCount = preferences.getInt('download_count') ?? 0;
-      _darkMode = preferences.getBool('dark_mode') ?? false;
     });
   }
 
@@ -1022,11 +1028,8 @@ class _HomePageState extends State<HomePage> {
                 SwitchListTile(
                   secondary: const Icon(Icons.dark_mode_rounded),
                   title: const Text('Mode Gelap'),
-                  value: _darkMode,
-                  onChanged: (value) {
-                    setState(() => _darkMode = value);
-                    widget.onDarkModeChanged(value);
-                  },
+                  value: widget.darkMode,
+                  onChanged: widget.onDarkModeChanged,
                 ),
                 const Divider(height: 1, indent: 56),
                 ListTile(
