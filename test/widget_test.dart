@@ -32,6 +32,22 @@ void main() {
     expect(find.text('Hasil untuk: Semua'), findsOneWidget);
   });
 
+  testWidgets('wide layout uses a navigation rail and article grid', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const CodeBookApp());
+    await tester.pump();
+
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.text('Riwayat'), findsOneWidget);
+  });
+
   testWidgets('profile name and dark mode are saved locally', (
     WidgetTester tester,
   ) async {

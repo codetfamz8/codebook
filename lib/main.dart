@@ -135,6 +135,7 @@ const List<NavItem> _navItems = [
   NavItem(Icons.home_rounded, 'Beranda'),
   NavItem(Icons.explore_rounded, 'Jelajah'),
   NavItem(Icons.bookmark_rounded, 'Bookmark'),
+  NavItem(Icons.history_rounded, 'Riwayat'),
   NavItem(Icons.person_rounded, 'Profil'),
 ];
 
@@ -185,7 +186,6 @@ class HomePage extends StatefulWidget {
     required this.darkMode,
     required this.onDarkModeChanged,
   });
-
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -211,7 +211,9 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _searchFocus.addListener(() => setState(() {}));
+    _searchFocus.addListener(() {
+      setState(() => _searchFocused = _searchFocus.hasFocus);
+    });
     _loadLocalData();
     WidgetsBinding.instance.addPostFrameCallback((_) => _search('research'));
   }
@@ -346,6 +348,7 @@ class _HomePageState extends State<HomePage> {
                     '',
               )
               .where((name) => name.isNotEmpty)
+              .take(3)
               .join(', ');
           final primaryLocation = paper['primary_location'] as Map?;
           final source = primaryLocation?['source'] as Map?;
@@ -419,14 +422,20 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isWide = MediaQuery.sizeOf(context).width > 800;
     return Scaffold(
-      body: IndexedStack(
-        index: _currentTab,
+      backgroundColor: scheme.surface,
+      body: Row(
         children: [
-          _homePage(),
-          SafeArea(
-            child: Column(
+          if (isWide) _navigationRail(scheme),
+          Expanded(
+            child: IndexedStack(
+              index: _currentTab,
               children: [
+                _homePage(),
+                SafeArea(
+                  child: Column(
+                    children: [
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
@@ -477,8 +486,8 @@ class _HomePageState extends State<HomePage> {
                           boxShadow: [
                             BoxShadow(
                               color: _searchFocused
-                                  ? scheme.primary.withOpacity(0.4)
-                                  : Colors.black.withOpacity(0.08),
+                                  ? scheme.primary.withValues(alpha: 0.4)
+                                  : Colors.black.withValues(alpha: 0.08),
                               blurRadius: _searchFocused ? 18 : 6,
                               offset: const Offset(0, 4),
                             ),
@@ -555,8 +564,8 @@ class _HomePageState extends State<HomePage> {
                               boxShadow: [
                                 BoxShadow(
                                   color: sel
-                                      ? cat.gradient.last.withOpacity(0.4)
-                                      : Colors.black.withOpacity(0.04),
+                                      ? cat.gradient.last.withValues(alpha: 0.4)
+                                      : Colors.black.withValues(alpha: 0.04),
                                   blurRadius: sel ? 14 : 6,
                                   offset: const Offset(0, 4),
                                 ),
@@ -615,57 +624,96 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                 ),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _refresh,
-                    color: scheme.primary,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      children: [
-                        if (_loading) const LinearProgressIndicator(),
-                        if (_error != null)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Column(
-                              children: [
-                                Text(
-                                  _error!,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Colors.grey.shade600),
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: _refresh,
+                          color: scheme.primary,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final children = <Widget>[
+                                if (_loading)
+                                  const LinearProgressIndicator(),
+                                if (_error != null)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          _error!,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: _refresh,
+                                          child: const Text('Coba lagi'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (_results.isEmpty &&
+                                    !_loading &&
+                                    _error == null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 60),
+                                    child: Center(
+                                      child: Text(
+                                        'Belum ada hasil.',
+                                        style: TextStyle(
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ..._results.asMap().entries.map(
+                                  (entry) =>
+                                      _paperCard(entry.value, entry.key),
                                 ),
-                                TextButton(
-                                  onPressed: _refresh,
-                                  child: const Text('Coba lagi'),
-                                ),
-                              ],
-                            ),
+                              ];
+                              final padding = const EdgeInsets.fromLTRB(
+                                16,
+                                0,
+                                16,
+                                16,
+                              );
+                              if (isWide) {
+                                return GridView.count(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  padding: padding,
+                                  crossAxisCount:
+                                      MediaQuery.sizeOf(context).width >= 1200
+                                      ? 3
+                                      : 2,
+                                  childAspectRatio: 1.25,
+                                  children: children,
+                                );
+                              }
+                              return ListView(
+                                physics:
+                                    const AlwaysScrollableScrollPhysics(),
+                                padding: padding,
+                                children: children,
+                              );
+                            },
                           ),
-                        if (_results.isEmpty && !_loading && _error == null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 60),
-                            child: Center(
-                              child: Text(
-                                'Belum ada hasil.',
-                                style: TextStyle(color: Colors.grey.shade600),
-                              ),
-                            ),
-                          ),
-                        ..._results.asMap().entries.map(
-                          (entry) => _paperCard(entry.value, entry.key),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+                _bookmarkPage(),
+                _historyPage(),
+                _profilePage(),
               ],
             ),
           ),
-          _bookmarkPage(),
-          _profilePage(),
         ],
       ),
-      bottomNavigationBar: _bottomNav(scheme),
+      bottomNavigationBar: isWide ? null : _bottomNav(scheme),
     );
   }
 
@@ -769,6 +817,7 @@ class _HomePageState extends State<HomePage> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 800),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1020,11 +1069,7 @@ class _HomePageState extends State<HomePage> {
                   leading: const Icon(Icons.history_rounded),
                   title: const Text('Riwayat Bacaan'),
                   trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => _historyPage(),
-                    ),
-                  ),
+                  onTap: () => setState(() => _currentTab = 3),
                 ),
                 const Divider(height: 1, indent: 56),
                 SwitchListTile(
@@ -1107,6 +1152,32 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _navigationRail(ColorScheme scheme) {
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(right: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        child: NavigationRail(
+          backgroundColor: scheme.surface,
+          selectedIndex: _currentTab,
+          labelType: NavigationRailLabelType.all,
+          onDestinationSelected: (index) =>
+              setState(() => _currentTab = index),
+          destinations: _navItems
+              .map(
+                (item) => NavigationRailDestination(
+                  icon: Icon(item.icon),
+                  label: Text(item.label),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+  }
+
   Widget _historyPage() {
     final papers = _history.values.toList().reversed.toList();
     return Scaffold(
@@ -1120,7 +1191,6 @@ class _HomePageState extends State<HomePage> {
               onPressed: () async {
                 setState(_history.clear);
                 await _savePapers('history', _history.values);
-                if (mounted) Navigator.of(context).pop();
               },
             ),
         ],
@@ -1215,7 +1285,7 @@ class _HomePageState extends State<HomePage> {
         color: scheme.surface,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 16,
             offset: const Offset(0, -4),
           ),

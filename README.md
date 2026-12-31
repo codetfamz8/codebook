@@ -1,17 +1,26 @@
-# codebook
+# CodeBook
 
-A new Flutter project.
+![Android](https://img.shields.io/badge/Android-available-3DDC84?logo=android&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-desktop-0078D6?logo=windows&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-desktop-FCC624?logo=linux&logoColor=black)
 
-## Getting Started
+CodeBook membantu mahasiswa menjelajahi literatur akademik dari OpenAlex, menyimpan bookmark, dan membuka artikel atau PDF.
 
-This project is a starting point for a Flutter application.
+## Download
 
-A few resources to get you started if this is your first Flutter project:
+Build Android, Windows, dan Linux tersedia sebagai artifact pada tab [Actions](https://github.com/codetfamz8/codebook/actions). Buka workflow **Build CodeBook**, pilih run yang berhasil, lalu unduh artifact platform yang diinginkan.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- **Windows:** unduh `CodeBook-Windows`, extract ZIP, lalu jalankan `codebook.exe`. Simpan seluruh file hasil extract dalam folder yang sama.
+- **Linux:** unduh `CodeBook-Linux`, extract TAR.GZ, lalu jalankan file `codebook` dari folder hasil extract. Pastikan dependensi GTK 3 tersedia pada sistem.
+- **Android:** unduh artifact `CodeBook-Android` untuk memperoleh APK release.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Menjalankan dari source
+
+Pasang Flutter stable, kemudian jalankan:
+
+```sh
+flutter pub get
+flutter run
+```
+
+Pada layar lebar, CodeBook menampilkan NavigationRail dan daftar hasil Jelajah dalam grid.

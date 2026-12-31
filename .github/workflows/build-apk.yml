@@ -1,44 +1,90 @@
-name: Build Flutter APK
+name: Build CodeBook
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-latest
+            artifact: CodeBook-Android
+            artifact_path: build/app/outputs/flutter-apk/app-release.apk
+          - platform: windows
+            runner: windows-latest
+            artifact: CodeBook-Windows
+            artifact_path: CodeBook-Windows.zip
+          - platform: linux
+            runner: ubuntu-latest
+            artifact: CodeBook-Linux
+            artifact_path: CodeBook-Linux.tar.gz
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java
+        if: matrix.platform == 'android'
         uses: actions/setup-java@v4
         with:
-          distribution: "temurin"
+          distribution: temurin
           java-version: "17"
+
+      - name: Install Linux desktop dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: "stable"
+          channel: stable
           cache: true
 
       - name: Install dependencies
         run: flutter pub get
 
       - name: Analyze Flutter code
+        if: matrix.platform == 'android'
         run: flutter analyze --no-fatal-infos
 
       - name: Run Flutter tests
+        if: matrix.platform == 'android'
         run: flutter test
 
-      - name: Build APK (debug/release)
+      - name: Build Android APK
+        if: matrix.platform == 'android'
         run: flutter build apk --release
 
-      - name: Upload APK artifact
+      - name: Build Windows desktop
+        if: matrix.platform == 'windows'
+        run: flutter build windows --release
+
+      - name: Package Windows desktop
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath CodeBook-Windows.zip
+
+      - name: Build Linux desktop
+        if: matrix.platform == 'linux'
+        run: flutter build linux --release
+
+      - name: Package Linux desktop
+        if: matrix.platform == 'linux'
+        run: tar -czf CodeBook-Linux.tar.gz -C build/linux/x64/release/bundle .
+
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
