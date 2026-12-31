@@ -51,7 +51,7 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.text('Mode gelap'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Mode terang'), findsOneWidget);
     expect(
