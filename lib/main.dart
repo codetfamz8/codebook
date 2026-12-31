@@ -17,6 +17,7 @@ class CodeBookApp extends StatefulWidget {
 
 class _CodeBookAppState extends State<CodeBookApp> {
   bool _darkMode = false;
+  bool _themeChanged = false;
 
   @override
   void initState() {
@@ -26,12 +27,13 @@ class _CodeBookAppState extends State<CodeBookApp> {
 
   Future<void> _loadTheme() async {
     final preferences = await SharedPreferences.getInstance();
-    if (mounted) {
+    if (mounted && !_themeChanged) {
       setState(() => _darkMode = preferences.getBool('dark_mode') ?? false);
     }
   }
 
   Future<void> _setDarkMode(bool value) async {
+    _themeChanged = true;
     setState(() => _darkMode = value);
     final preferences = await SharedPreferences.getInstance();
     await preferences.setBool('dark_mode', value);
