@@ -58,6 +58,8 @@ void main() {
       'Nadia Putri',
     );
 
+    await tester.ensureVisible(find.text('Mode Gelap'));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Mode Gelap'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(
