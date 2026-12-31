@@ -3,9 +3,18 @@ name: Build CodeBook
 on:
   push:
     branches: ["main"]
+    tags: ["v*"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Versi rilis (contoh: v1.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -88,3 +97,106 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: CodeBook-Android
+          path: artifacts/android
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: CodeBook-Windows
+          path: artifacts/windows
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: CodeBook-Linux
+          path: artifacts/linux
+
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release package/windows package/linux
+
+          cp artifacts/android/app-release.apk release/CodeBook-Android.apk
+
+          unzip -q artifacts/windows/CodeBook-Windows.zip -d package/windows
+          test -f package/windows/codebook.exe
+          (cd package/windows && zip -qr ../../release/CodeBook-Windows.zip .)
+
+          tar -xzf artifacts/linux/CodeBook-Linux.tar.gz -C package/linux
+          test -f package/linux/codebook
+          tar -czf release/CodeBook-Linux.tar.gz -C package/linux .
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$INPUT_VERSION"
+          else
+            tag="$REF_NAME"
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release version: $tag (expected vMAJOR.MINOR.PATCH)." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes and install instructions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          TARGET_COMMITISH: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          notes="$(gh api -X POST "repos/$REPOSITORY/releases/generate-notes" \
+            -f tag_name="$RELEASE_TAG" \
+            -f target_commitish="$TARGET_COMMITISH" \
+            --jq '.body')"
+          {
+            printf '%s\n\n' "$notes"
+            cat <<'EOF'
+          ## Unduh dan instal
+
+          - **Android:** unduh `CodeBook-Android.apk`, buka file di perangkat, izinkan instalasi dari sumber ini bila diminta, lalu ikuti petunjuk instalasi.
+          - **Windows:** unduh `CodeBook-Windows.zip`, ekstrak seluruh isinya ke satu folder, lalu jalankan `codebook.exe`.
+          - **Linux:** unduh `CodeBook-Linux.tar.gz`, ekstrak dengan `tar -xzf CodeBook-Linux.tar.gz`, lalu jalankan `./codebook` dari folder hasil ekstrak. GTK 3 diperlukan.
+
+          Lihat [README](https://github.com/codetfamz8/codebook#download) untuk informasi lebih lanjut.
+          EOF
+          } > release-notes.md
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: CodeBook ${{ steps.version.outputs.tag }}
+          body_path: release-notes.md
+          files: |
+            release/CodeBook-Android.apk
+            release/CodeBook-Windows.zip
+            release/CodeBook-Linux.tar.gz
+          fail_on_unmatched_files: true
+          prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
