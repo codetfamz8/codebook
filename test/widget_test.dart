@@ -67,6 +67,10 @@ void main() {
       isTrue,
     );
     expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
+    expect(
       Theme.of(tester.element(find.byType(SwitchListTile))).brightness,
       Brightness.dark,
     );
