@@ -166,7 +166,9 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _searchFocus.addListener(() => setState(() {}));
+    _searchFocus.addListener(() {
+      setState(() => _searchFocused = _searchFocus.hasFocus);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _search('research'));
   }
 
@@ -399,8 +401,8 @@ class _HomePageState extends State<HomePage> {
                           boxShadow: [
                             BoxShadow(
                               color: _searchFocused
-                                  ? scheme.primary.withOpacity(0.4)
-                                  : Colors.black.withOpacity(0.08),
+                                  ? scheme.primary.withValues(alpha: 0.4)
+                                  : Colors.black.withValues(alpha: 0.08),
                               blurRadius: _searchFocused ? 18 : 6,
                               offset: const Offset(0, 4),
                             ),
@@ -477,8 +479,8 @@ class _HomePageState extends State<HomePage> {
                               boxShadow: [
                                 BoxShadow(
                                   color: sel
-                                      ? cat.gradient.last.withOpacity(0.4)
-                                      : Colors.black.withOpacity(0.04),
+                                      ? cat.gradient.last.withValues(alpha: 0.4)
+                                      : Colors.black.withValues(alpha: 0.04),
                                   blurRadius: sel ? 14 : 6,
                                   offset: const Offset(0, 4),
                                 ),
@@ -1015,7 +1017,7 @@ class _HomePageState extends State<HomePage> {
         color: scheme.surface,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 16,
             offset: const Offset(0, -4),
           ),

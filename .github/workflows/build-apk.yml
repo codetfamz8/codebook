@@ -57,6 +57,10 @@ jobs:
         if: matrix.platform == 'android'
         run: flutter analyze
 
+      - name: Run widget tests
+        if: matrix.platform == 'android'
+        run: flutter test
+
       - name: Build Android APK
         if: matrix.platform == 'android'
         run: flutter build apk --release
