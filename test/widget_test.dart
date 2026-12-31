@@ -70,6 +70,7 @@ void main() {
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.dark,
     );
+    await tester.pump(const Duration(milliseconds: 300));
     expect(
       Theme.of(tester.element(find.byType(SwitchListTile))).brightness,
       Brightness.dark,
