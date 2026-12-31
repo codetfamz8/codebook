@@ -3,12 +3,42 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 void main() => runApp(const CodeBookApp());
 
-class CodeBookApp extends StatelessWidget {
+class CodeBookApp extends StatefulWidget {
   const CodeBookApp({super.key});
+
+  @override
+  State<CodeBookApp> createState() => _CodeBookAppState();
+}
+
+class _CodeBookAppState extends State<CodeBookApp> {
+  bool _darkMode = false;
+  bool _themeChanged = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTheme();
+  }
+
+  Future<void> _loadTheme() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (mounted && !_themeChanged) {
+      setState(() => _darkMode = preferences.getBool('dark_mode') ?? false);
+    }
+  }
+
+  Future<void> _setDarkMode(bool value) async {
+    _themeChanged = true;
+    setState(() => _darkMode = value);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('dark_mode', value);
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -18,7 +48,16 @@ class CodeBookApp extends StatelessWidget {
         colorSchemeSeed: const Color(0xFF5C6BC0),
         useMaterial3: true,
       ),
-      home: const HomePage(),
+      darkTheme: ThemeData(
+        colorSchemeSeed: const Color(0xFF5C6BC0),
+        brightness: Brightness.dark,
+        useMaterial3: true,
+      ),
+      themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
+      home: HomePage(
+        darkMode: _darkMode,
+        onDarkModeChanged: _setDarkMode,
+      ),
     );
   }
 }
@@ -100,23 +139,53 @@ const List<NavItem> _navItems = [
 ];
 
 class Paper {
-  final String title, authors, year, venue, abstract;
-  final String? pdfUrl, doi, articleUrl;
+  final String id, title, authors, year, venue, abstract;
+  final String? pdfUrl, articleUrl;
 
   const Paper({
+    required this.id,
     required this.title,
     required this.authors,
     required this.year,
     required this.venue,
     required this.abstract,
     this.pdfUrl,
-    this.doi,
     this.articleUrl,
   });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'authors': authors,
+    'year': year,
+    'venue': venue,
+    'abstract': abstract,
+    'pdfUrl': pdfUrl,
+    'articleUrl': articleUrl,
+  };
+
+  factory Paper.fromJson(Map<String, dynamic> json) => Paper(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    authors: json['authors'] as String,
+    year: json['year'] as String,
+    venue: json['venue'] as String,
+    abstract: json['abstract'] as String,
+    pdfUrl: json['pdfUrl'] as String?,
+    articleUrl: json['articleUrl'] as String?,
+  );
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final bool darkMode;
+  final ValueChanged<bool> onDarkModeChanged;
+
+  const HomePage({
+    super.key,
+    required this.darkMode,
+    required this.onDarkModeChanged,
+  });
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -132,7 +201,10 @@ class _HomePageState extends State<HomePage> {
   List<Paper> _results = [];
   final Map<String, List<Paper>> _resultCache = {};
   final Set<String> _inFlightSearches = {};
-  final Set<Paper> _bookmarks = {};
+  final Map<String, Paper> _bookmarks = {};
+  final Map<String, Paper> _history = {};
+  String _profileName = 'Rizky Maulana';
+  int _downloadCount = 0;
   Timer? _searchDebounce;
   String? _activeSearchKey;
 
@@ -140,7 +212,41 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _searchFocus.addListener(() => setState(() {}));
+    _loadLocalData();
     WidgetsBinding.instance.addPostFrameCallback((_) => _search('research'));
+  }
+
+  Future<void> _loadLocalData() async {
+    final preferences = await SharedPreferences.getInstance();
+    final bookmarks = _decodePapers(preferences.getString('bookmarks'));
+    final history = _decodePapers(preferences.getString('history'));
+    if (!mounted) return;
+    setState(() {
+      _profileName = preferences.getString('profile_name') ?? 'Rizky Maulana';
+      _bookmarks
+        ..clear()
+        ..addEntries(bookmarks.map((paper) => MapEntry(paper.id, paper)));
+      _history
+        ..clear()
+        ..addEntries(history.map((paper) => MapEntry(paper.id, paper)));
+      _downloadCount = preferences.getInt('download_count') ?? 0;
+    });
+  }
+
+  List<Paper> _decodePapers(String? value) {
+    if (value == null) return [];
+    final decoded = jsonDecode(value) as List<dynamic>;
+    return decoded
+        .map((item) => Paper.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> _savePapers(String key, Iterable<Paper> papers) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(
+      key,
+      jsonEncode(papers.map((paper) => paper.toJson()).toList()),
+    );
   }
 
   @override
@@ -161,6 +267,16 @@ class _HomePageState extends State<HomePage> {
         : '$raw $hint'.trim();
   }
 
+  String? _typeFilterForCategory() {
+    if (_selectedCategory == 'Jurnal' || _selectedCategory == 'Artikel') {
+      return 'type:article';
+    }
+    if (_selectedCategory == 'Makalah' || _selectedCategory == 'Skripsi') {
+      return 'type:dissertation';
+    }
+    return null;
+  }
+
   void _debounceSearch() {
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 450), () => _search());
@@ -169,7 +285,8 @@ class _HomePageState extends State<HomePage> {
   Future<void> _search([String? override]) async {
     _searchDebounce?.cancel();
     final query = _queryForSearch(override);
-    final key = '$_selectedCategory|${query.toLowerCase()}';
+    final filter = _typeFilterForCategory();
+    final key = '$_selectedCategory|$filter|${query.toLowerCase()}';
     final cached = _resultCache[key];
     if (cached != null) {
       setState(() {
@@ -206,42 +323,51 @@ class _HomePageState extends State<HomePage> {
       _error = null;
     });
     try {
-      final uri = Uri.https(
-        'api.semanticscholar.org',
-        '/graph/v1/paper/search',
-        {
-          'query': query,
-          'fields': 'paperId,title,abstract,year,authors,venue,externalIds,openAccessPdf',
-          'limit': '20',
-        },
-      );
+      final parameters = <String, String>{
+        'search': query,
+        'per-page': '20',
+        'select':
+            'id,doi,title,authorships,publication_year,primary_location,best_oa_location,open_access,type,abstract_inverted_index',
+        'mailto': 'codebook@example.com',
+        if (filter case final String value) 'filter': value,
+      };
+      final uri = Uri.https('api.openalex.org', '/works', parameters);
       final res = await http.get(uri).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final response = jsonDecode(res.body) as Map<String, dynamic>;
-        final data = response['data'] as List? ?? const [];
+        final data = response['results'] as List? ?? const [];
         final papers = data.map((value) {
           final paper = value as Map<String, dynamic>;
-          final authors = (paper['authors'] as List? ?? const [])
-              .map((author) => (author as Map)['name']?.toString() ?? '')
+          final authors = (paper['authorships'] as List? ?? const [])
+              .map(
+                (authorship) =>
+                    ((authorship as Map)['author'] as Map?)?['display_name']
+                        ?.toString() ??
+                    '',
+              )
               .where((name) => name.isNotEmpty)
-              .take(3)
               .join(', ');
-          final externalIds = paper['externalIds'] as Map?;
-          final doi = externalIds?['DOI']?.toString();
-          final openAccessPdf = paper['openAccessPdf'] as Map?;
-          final paperId = paper['paperId']?.toString();
+          final primaryLocation = paper['primary_location'] as Map?;
+          final source = primaryLocation?['source'] as Map?;
+          final bestLocation = paper['best_oa_location'] as Map?;
+          final abstract = _reconstructAbstract(
+            paper['abstract_inverted_index'] as Map?,
+          );
+          final doi = paper['doi']?.toString();
+          final paperId = paper['id']?.toString();
+          final oaLink = bestLocation?['pdf_url']?.toString();
+          final landingPage = bestLocation?['landing_page_url']?.toString();
           return Paper(
+            id: paperId ?? doi ?? (paper['title']?.toString() ?? ''),
             title: paper['title']?.toString() ?? 'Tanpa Judul',
             authors: authors.isEmpty ? 'Penulis tidak diketahui' : authors,
-            year: (paper['year'] ?? '').toString(),
-            venue: paper['venue']?.toString() ?? '—',
-            abstract:
-                paper['abstract']?.toString() ?? 'Abstrak tidak tersedia.',
-            pdfUrl: openAccessPdf?['url']?.toString(),
-            doi: doi,
-            articleUrl: paperId == null
-                ? null
-                : 'https://www.semanticscholar.org/paper/$paperId',
+            year: (paper['publication_year'] ?? '').toString(),
+            venue: source?['display_name']?.toString() ?? '—',
+            abstract: abstract.isEmpty
+                ? 'Abstrak tidak tersedia'
+                : abstract,
+            pdfUrl: oaLink?.isNotEmpty == true ? oaLink : landingPage,
+            articleUrl: doi?.isNotEmpty == true ? doi : paperId,
           );
         }).toList();
         _resultCache[key] = papers;
@@ -249,12 +375,6 @@ class _HomePageState extends State<HomePage> {
           setState(() {
             _results = papers;
             _error = null;
-          });
-        }
-      } else if (res.statusCode == 429) {
-        if (mounted && _activeSearchKey == key) {
-          setState(() {
-            _error = 'Terlalu banyak request, tunggu 10 detik lalu coba lagi.';
           });
         }
       } else {
@@ -280,13 +400,26 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  String _reconstructAbstract(Map? invertedIndex) {
+    if (invertedIndex == null || invertedIndex.isEmpty) return '';
+    final words = <int, String>{};
+    for (final entry in invertedIndex.entries) {
+      final positions = entry.value as List? ?? const [];
+      for (final position in positions) {
+        if (position is int) words[position] = entry.key.toString();
+      }
+    }
+    if (words.isEmpty) return '';
+    final positions = words.keys.toList()..sort();
+    return positions.map((position) => words[position]!).join(' ');
+  }
+
   Future<void> _refresh() => _search();
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F7FB),
       body: IndexedStack(
         index: _currentTab,
         children: [
@@ -339,7 +472,7 @@ class _HomePageState extends State<HomePage> {
                         duration: const Duration(milliseconds: 250),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: scheme.surface,
                           borderRadius: BorderRadius.circular(16),
                           boxShadow: [
                             BoxShadow(
@@ -412,7 +545,7 @@ class _HomePageState extends State<HomePage> {
                                       end: Alignment.bottomRight,
                                     )
                                   : null,
-                              color: sel ? null : Colors.white,
+                              color: sel ? null : scheme.surface,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                 color: sel
@@ -632,6 +765,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _showDetail(Paper p) {
+    _recordHistory(p);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -663,12 +797,12 @@ class _HomePageState extends State<HomePage> {
             Row(
               children: [
                 IconButton(
-                  tooltip: _bookmarks.contains(p)
+                  tooltip: _bookmarks.containsKey(p.id)
                       ? 'Hapus bookmark'
                       : 'Simpan bookmark',
                   onPressed: () => _toggleBookmark(p),
                   icon: Icon(
-                    _bookmarks.contains(p)
+                    _bookmarks.containsKey(p.id)
                         ? Icons.bookmark
                         : Icons.bookmark_border,
                   ),
@@ -694,17 +828,28 @@ class _HomePageState extends State<HomePage> {
 
   void _toggleBookmark(Paper paper) {
     setState(() {
-      if (!_bookmarks.add(paper)) {
-        _bookmarks.remove(paper);
+      if (_bookmarks.containsKey(paper.id)) {
+        _bookmarks.remove(paper.id);
+      } else {
+        _bookmarks[paper.id] = paper;
       }
     });
+    _savePapers('bookmarks', _bookmarks.values);
     Navigator.of(context).maybePop();
   }
 
+  void _recordHistory(Paper paper) {
+    if (_history.containsKey(paper.id)) return;
+    setState(() => _history[paper.id] = paper);
+    _savePapers('history', _history.values);
+  }
+
   Future<void> _openPaper(Paper paper) async {
+    setState(() => _downloadCount++);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setInt('download_count', _downloadCount);
     final links = <String?>[
       paper.pdfUrl,
-      if (paper.doi?.isNotEmpty == true) 'https://doi.org/${paper.doi}',
       paper.articleUrl,
     ];
     final tried = <String>{};
@@ -792,7 +937,7 @@ class _HomePageState extends State<HomePage> {
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    children: _bookmarks
+                    children: _bookmarks.values
                         .toList()
                         .asMap()
                         .entries
@@ -807,31 +952,153 @@ class _HomePageState extends State<HomePage> {
 
   Widget _profilePage() {
     return SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        children: [
+          Center(
+            child: Column(
+              children: [
+                CircleAvatar(
+                  radius: 48,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  child: Text(
+                    _profileName.trim().isEmpty
+                        ? '?'
+                        : _profileName.trim()[0].toUpperCase(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 38,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _profileName,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Pengguna CodeBook',
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _editProfile,
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: const Text('Edit Profil'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Row(
             children: [
-              CircleAvatar(
-                radius: 36,
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                child: Icon(
-                  Icons.person_rounded,
-                  size: 42,
-                  color: Theme.of(context).colorScheme.primary,
+              _statCard('Bookmark', _bookmarks.length, Icons.bookmark_rounded),
+              const SizedBox(width: 10),
+              _statCard('Riwayat', _history.length, Icons.history_rounded),
+              const SizedBox(width: 10),
+              _statCard('Unduhan', _downloadCount, Icons.download_rounded),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.bookmark_rounded),
+                  title: const Text('Bookmark Saya'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => setState(() => _currentTab = 2),
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.history_rounded),
+                  title: const Text('Riwayat Bacaan'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => _historyPage(),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 56),
+                SwitchListTile(
+                  secondary: const Icon(Icons.dark_mode_rounded),
+                  title: const Text('Mode Gelap'),
+                  value: widget.darkMode,
+                  onChanged: widget.onDarkModeChanged,
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.cleaning_services_rounded),
+                  title: const Text('Hapus Cache'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _clearSearchCache,
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.info_outline_rounded),
+                  title: const Text('Tentang CodeBook'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showInfoDialog(
+                    'Tentang CodeBook',
+                    'CodeBook\nVersi 1.0.0\n\nAplikasi pencarian jurnal dan artikel ilmiah',
+                  ),
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.help_outline_rounded),
+                  title: const Text('Bantuan'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showInfoDialog(
+                    'Bantuan',
+                    '• Cari jurnal atau artikel melalui tab Jelajah.\n'
+                    '• Ketuk ikon bookmark pada detail artikel untuk menyimpannya.\n'
+                    '• Pilih Buka PDF atau Buka Artikel untuk membuka sumbernya.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'CodeBook v1.0.0',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCard(String label, int value, IconData icon) {
+    final scheme = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+          child: Column(
+            children: [
+              Icon(icon, color: scheme.primary, size: 21),
+              const SizedBox(height: 6),
+              Text(
+                '$value',
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Profil CodeBook',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 2),
               Text(
-                'Ruang literatur dan referensi mahasiswa.',
+                label,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade600),
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
               ),
             ],
           ),
@@ -840,10 +1107,112 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _historyPage() {
+    final papers = _history.values.toList().reversed.toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Riwayat Bacaan'),
+        actions: [
+          if (papers.isNotEmpty)
+            IconButton(
+              tooltip: 'Hapus riwayat',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () async {
+                setState(_history.clear);
+                await _savePapers('history', _history.values);
+                if (mounted) Navigator.of(context).pop();
+              },
+            ),
+        ],
+      ),
+      body: papers.isEmpty
+          ? Center(
+              child: Text(
+                'Belum ada riwayat bacaan.',
+                style: TextStyle(color: Colors.grey.shade600),
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: papers.length,
+              itemBuilder: (context, index) {
+                final paper = papers[index];
+                return Card(
+                  child: ListTile(
+                    title: Text(
+                      paper.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text('${paper.authors} • ${paper.year}'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _showDetail(paper),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  Future<void> _editProfile() async {
+    final controller = TextEditingController(text: _profileName);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit Profil'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Nama pengguna'),
+          onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.trim().isEmpty) return;
+    setState(() => _profileName = name.trim());
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString('profile_name', name.trim());
+  }
+
+  void _showInfoDialog(String title, String message) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _clearSearchCache() {
+    setState(_resultCache.clear);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Cache berhasil dihapus')),
+    );
+  }
+
   Widget _bottomNav(ColorScheme scheme) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.06),

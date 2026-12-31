@@ -1,8 +1,14 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:codebook/main.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('bottom navigation displays the selected page', (
     WidgetTester tester,
   ) async {
@@ -11,9 +17,10 @@ void main() {
 
     await tester.tap(find.text('Profil'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Profil CodeBook'), findsOneWidget);
+    expect(find.text('Rizky Maulana'), findsOneWidget);
+    expect(find.text('Pengguna CodeBook'), findsOneWidget);
 
-    await tester.tap(find.text('Bookmark'));
+    await tester.tap(find.text('Bookmark').last);
     await tester.pump(const Duration(milliseconds: 300));
     expect(
       find.text('Artikel yang disimpan akan muncul di sini.'),
@@ -23,5 +30,50 @@ void main() {
     await tester.tap(find.text('Jelajah'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Hasil untuk: Semua'), findsOneWidget);
+  });
+
+  testWidgets('profile name and dark mode are saved locally', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const CodeBookApp());
+    await tester.pump();
+    await tester.tap(find.text('Profil'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('Edit Profil'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'Nadia Putri',
+    );
+    await tester.tap(find.text('Simpan'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Nadia Putri'), findsOneWidget);
+    expect(find.text('N'), findsOneWidget);
+    expect(
+      (await SharedPreferences.getInstance()).getString('profile_name'),
+      'Nadia Putri',
+    );
+
+    await tester.ensureVisible(find.text('Mode Gelap'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Mode Gelap'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      (await SharedPreferences.getInstance()).getBool('dark_mode'),
+      isTrue,
+    );
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      Theme.of(tester.element(find.byType(SwitchListTile))).brightness,
+      Brightness.dark,
+    );
   });
 }
