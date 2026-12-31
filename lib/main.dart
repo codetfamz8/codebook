@@ -321,7 +321,7 @@ class _HomePageState extends State<HomePage> {
         'select':
             'id,doi,title,authorships,publication_year,primary_location,best_oa_location,open_access,type,abstract_inverted_index',
         'mailto': 'codebook@example.com',
-        if (filter != null) 'filter': filter,
+        if (filter case final String value) 'filter': value,
       };
       final uri = Uri.https('api.openalex.org', '/works', parameters);
       final res = await http.get(uri).timeout(const Duration(seconds: 15));
